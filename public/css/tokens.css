@@ -1,0 +1,87 @@
+/* Design System Tokens — LeadFlow Enterprise Lead Consolidation MVP */
+:root {
+  /* Typography */
+  --font-display: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Surface Palette (Refined Architectural Light Canvas + Midnight Slate Rail) */
+  --bg-canvas: hsl(220, 20%, 97%);
+  --bg-surface: hsl(0, 0%, 100%);
+  --bg-surface-subtle: hsl(220, 20%, 98.5%);
+  --bg-surface-hover: hsl(220, 22%, 96%);
+  --bg-sidebar: hsl(222, 47%, 11%);
+  --bg-sidebar-elevated: hsl(217, 33%, 17%);
+  --bg-sidebar-hover: hsl(217, 33%, 20%);
+
+  /* Borders */
+  --border-subtle: hsl(220, 18%, 90%);
+  --border-default: hsl(220, 16%, 84%);
+  --border-strong: hsl(220, 15%, 74%);
+  --border-sidebar: hsl(217, 33%, 20%);
+
+  /* Ink / Text Hierarchy */
+  --ink-primary: hsl(222, 47%, 11%);
+  --ink-secondary: hsl(215, 19%, 34%);
+  --ink-muted: hsl(215, 16%, 48%);
+  --ink-faint: hsl(215, 14%, 62%);
+  --ink-inverse: hsl(210, 40%, 98%);
+  --ink-sidebar: hsl(215, 20%, 72%);
+  --ink-sidebar-active: hsl(0, 0%, 100%);
+
+  /* Brand & Accent (Enterprise Cobalt Blue) */
+  --brand-600: hsl(221, 83%, 50%);
+  --brand-700: hsl(221, 83%, 42%);
+  --brand-500: hsl(217, 91%, 58%);
+  --brand-100: hsl(219, 95%, 94%);
+  --brand-50: hsl(219, 100%, 97%);
+
+  /* Semantic Traffic-Light & Status Tokens */
+  --green-700: hsl(160, 84%, 28%);
+  --green-600: hsl(160, 84%, 35%);
+  --green-100: hsl(152, 81%, 94%);
+  --green-200: hsl(152, 65%, 84%);
+
+  --amber-700: hsl(32, 95%, 34%);
+  --amber-600: hsl(36, 92%, 44%);
+  --amber-100: hsl(45, 97%, 93%);
+  --amber-200: hsl(42, 88%, 82%);
+
+  --red-700: hsl(0, 74%, 42%);
+  --red-600: hsl(0, 78%, 50%);
+  --red-100: hsl(0, 93%, 95%);
+  --red-200: hsl(0, 82%, 86%);
+
+  --sky-700: hsl(201, 88%, 35%);
+  --sky-600: hsl(201, 90%, 45%);
+  --sky-100: hsl(204, 100%, 94%);
+
+  --teal-600: hsl(173, 80%, 34%);
+  --teal-100: hsl(172, 70%, 93%);
+
+  --slate-700: hsl(215, 25%, 30%);
+  --slate-600: hsl(215, 16%, 45%);
+  --slate-100: hsl(214, 24%, 93%);
+
+  /* Radii */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 999px;
+
+  /* Elevation Shadows (Layered tactile depth) */
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 10px -2px rgba(15, 23, 42, 0.04);
+  --shadow-md: 0 4px 12px -2px rgba(15, 23, 42, 0.08), 0 2px 4px -2px rgba(15, 23, 42, 0.04);
+  --shadow-lg: 0 18px 36px -8px rgba(15, 23, 42, 0.16), 0 6px 14px -4px rgba(15, 23, 42, 0.06);
+
+  /* Layout Dimensions */
+  --sidebar-width: 256px;
+  --topbar-height: 62px;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-fast: 140ms;
+  --dur-base: 200ms;
+}
