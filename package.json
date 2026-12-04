@@ -1,0 +1,17 @@
+{
+  "name": "lead-consolidation-mvp",
+  "version": "1.0.0",
+  "description": "Lead Consolidation MVP — Zero-Dependency, High-Performance Enterprise Workflow for Lead Capture, Validation, Duplicate Detection, Assignment, SLA Monitoring, Exception Management, and BI Analytics",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node --no-warnings server/src/index.ts",
+    "dev": "node --no-warnings --watch server/src/index.ts",
+    "test": "node --no-warnings --test server/src/tests/engine.test.ts server/src/tests/workflow.test.ts",
+    "benchmark": "node --no-warnings server/src/tests/benchmark.test.ts",
+    "seed:reset": "node --no-warnings server/src/db/resetSeed.ts"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  }
+}
