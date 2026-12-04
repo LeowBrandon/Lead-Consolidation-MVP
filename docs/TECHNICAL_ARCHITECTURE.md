@@ -49,26 +49,25 @@ APPROVED INTAKE CHANNELS
 
 | Layer | Implementation | Engineering Benefit |
 | :--- | :--- | :--- |
-| **Runtime** | Node.js ≥ 22.13 Native TypeScript (`strip-types`) | Zero compilation step, instant startup (< 30 ms), strict static typing |
-| **HTTP Server** | Custom `HttpApp` (`server/src/http/router.ts`) over `node:http` + `node:zlib` | O(1) route matching, automatic Brotli/Gzip compression, ETag caching, in-process `.inject()` test harness |
-| **Persistence** | Built-in `node:sqlite` (`DatabaseSync`) in **WAL Mode** | Zero native C++ compilation issues, ACID savepoint transactions, LRU-cached prepared statements (256 slots) |
-| **Frontend** | Modular ES2022 + Bespoke Vanilla CSS + Inline Retina SVGs (`public/`) | Zero bundler/framework bloat, 0 external CDN hard dependencies, sub-50ms Time to Interactive |
-| **Testing** | Built-in `node:test` + `node:assert` + Playwright E2E | 17 automated unit/integration/RBAC tests running in ~1.1 s |
+| **Runtime** | Node.js ≥ 22.13 Native TypeScript (`strip-types`) | Native type stripping at startup |
+| **HTTP Server** | Custom `HttpApp` (`server/src/http/router.ts`) over `node:http` + `node:zlib` | Route dispatch, automatic Brotli/Gzip compression, ETag caching, in-process `.inject()` test harness |
+| **Persistence** | Built-in `node:sqlite` (`DatabaseSync`) in **WAL Mode** | Zero native C++ compilation issues, ACID savepoint transactions, cached prepared statements (256 slots) |
+| **Frontend** | Modular ES2022 + Bespoke Vanilla CSS + Inline Retina SVGs (`public/`) | Static ES modules and CSS served directly by Node |
+| **Testing** | Built-in `node:test` + `node:assert` + Playwright E2E | 21 automated engine and API tests, plus a Chromium UI smoke check |
 
 ---
 
 ## 3. Performance & Efficiency Benchmarks
 
-Measured via `npm run benchmark` executing **1,000 full 9-step ACID pipeline leads** (each running intake archiving, normalization, 4-layer validation, 4-rule indexed duplicate queries, workload-balanced owner selection, business-hours SLA computation, notification dispatch, and multi-row audit logging):
+The in-memory benchmark covers 1,000 synthetic submissions through the intake pipeline, including successful assignments, validation failures, and duplicate holds.
 
-- **Throughput**: **~948 leads/sec**
-- **Average Latency**: **1.05 ms / lead**
-- **P50 / P95 / P99 Latency**: **1.05 ms / 1.38 ms / 1.72 ms**
-- **External npm Dependencies**: **0** (`0` third-party packages, `0` supply-chain CVEs, `0 MB` `node_modules`)
+- **Throughput**: **~2,389 leads/sec** at the updated median in-memory sample
+- **Median elapsed time**: **418.6 ms** across five samples
+- **External npm dependencies**: **0**
 
 ### Key Database Performance Optimizations
-1. **WAL Journal Mode + Memory Temp Store**: Concurrent readers never block transactional writes.
-2. **LRU Prepared Statement Cache**: Eliminates repeated SQLite statement parsing overhead (+69% throughput gain).
+1. **WAL Journal Mode + Memory Temp Store**: Readers can continue during writes in the normal WAL workload.
+2. **Prepared Statement Cache**: Reuses prepared SQLite statements.
 3. **Partial Composite Functional Indexes**:
    - `idx_leads_norm_email` on `leads(normalized_email)`
    - `idx_leads_comp_phone` on `leads(normalized_company, normalized_phone)`

@@ -75,6 +75,10 @@ export function applyFieldLevelSecurity(lead: LeadRecord, actor: RequestActor): 
       ...lead,
       phone: lead.phone ? maskPhone(lead.phone) : '',
       email: lead.email ? maskEmail(lead.email) : '',
+      normalized_email: '',
+      normalized_phone: '',
+      duplicate_match_reason: null,
+      validation_errors: [],
     };
   }
   return lead;
@@ -87,6 +91,6 @@ function maskPhone(phone: string): string {
 
 function maskEmail(email: string): string {
   const [local, domain] = email.split('@');
-  if (!local || !domain) return email;
+  if (!local || !domain) return '••••';
   return `${local.slice(0, 2)}•••@${domain}`;
 }

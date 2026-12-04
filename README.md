@@ -1,363 +1,168 @@
-# LeadFlow — Lead Consolidation MVP
+# LeadFlow · Lead Consolidation MVP
 
-> **One Controlled Workflow for Lead Capture, Validation, Duplicate Detection, Assignment, SLA Monitoring, Exception Handling, and Executive Management Analytics.**
->
-> Built from the specification in [`pdf-1789187450588.pdf`](./pdf-1789187450588.pdf) (*Lead Consolidation MVP* by Leow Jin Tao).
+LeadFlow consolidates web form, inbound email, and CRM or structured-file submissions into a single lead register. It validates each submission, queues potential duplicates for review, assigns cleared submissions, tracks first-response deadlines, and records decisions in a searchable audit history.
 
-![Zero Dependencies](https://img.shields.io/badge/External_Dependencies-0-059669?style=flat-square)
-![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A522.13_(Native_TS_%2B_SQLite)-1D4ED8?style=flat-square)
-![Tests](https://img.shields.io/badge/Automated_Tests-17%2F17_Passing-059669?style=flat-square)
-![Throughput](https://img.shields.io/badge/Pipeline_Throughput-948_leads%2Fsec-0284C7?style=flat-square)
-![RBAC](https://img.shields.io/badge/RBAC-5_Roles_%2B_PII_Masking-0F172A?style=flat-square)
+This is the Node.js and SQLite prototype on `feat/initial-prototype`. It translates the workflow in Leow Jin Tao’s [27-page proposal](pdf-1789187450588.pdf) into a locally runnable application. The [proposal analysis](docs/PROPOSAL_ANALYSIS.md) maps the printed page references to business rules and acceptance checks.
 
----
+## Run the prototype
 
-## Table of Contents
-
-1. [Executive Overview & Key Differentiator](#1-executive-overview--key-differentiator)
-2. [System Architecture & Microsoft Power Platform Alignment](#2-system-architecture--microsoft-power-platform-alignment)
-3. [Visual Walkthrough & Screenshots of the MVP](#3-visual-walkthrough--screenshots-of-the-mvp)
-4. [Deep Feature Breakdown (Sections 1–18 Compliance)](#4-deep-feature-breakdown-sections-118-compliance)
-5. [Performance, Efficiency & Quality Benchmarks](#5-performance-efficiency--quality-benchmarks)
-6. [Quick Start (Zero-Install Native Execution)](#6-quick-start-zero-install-native-execution)
-7. [REST API Reference](#7-rest-api-reference)
-8. [Role-Based Access Control (5-Role Security Model)](#8-role-based-access-control-5-role-security-model)
-9. [Automated Testing & Verification Evidence](#9-automated-testing--verification-evidence)
-10. [Project Structure & Phase 5 Handover Documentation](#10-project-structure--phase-5-handover-documentation)
-11. [Future Enhancements Roadmap](#11-future-enhancements-roadmap)
-
----
-
-## 1. Executive Overview & Key Differentiator
-
-Organizations capturing leads across forms, shared mailboxes, and legacy CRMs routinely suffer from fragmented spreadsheets, incomplete data, silent duplicates, ambiguous ownership, missed SLAs, and poor executive visibility.
-
-**LeadFlow** replaces manual spreadsheet coordination with a **single controlled lead lifecycle**:
-
-- **Before:** `Multiple Channels → Spreadsheets → Manual Checking → Emails → Manual Follow-up`
-- **With LeadFlow MVP:** `Multiple Channels → One Controlled Workflow → One Central Lead Register → Automated Rules → Accountable Ownership → SLA Monitoring → Management Visibility`
-
-### Direct Mapping to the Six Core Pain Points
-
-| Pain Point | Controlled MVP Solution |
-| :--- | :--- |
-| **Fragmentation** | Unified **Central Lead Register** consolidating **3 approved intake channels** (Web/Microsoft Form, Email Parser, CRM API & CSV Batch) into one master source of truth |
-| **Poor Data Quality** | **4-Layer Mandatory-Field Validation** (Completeness, Format, Data Consistency, Business Rules) with inline reviewer correction and automated revalidation |
-| **Duplicates** | **Indexed 4-Rule Duplicate Detection** (Exact Email, Company + Phone, Company + Contact, Normalized Company + Corporate Domain) with side-by-side review (`Merge / Link`, `Keep as New`, `Reject`, `Mark as False Positive`) |
-| **Unclear Ownership** | Priority-ordered **Rule-Based Assignment** (Product, Region, Lead Type) with workload-balanced routing, capacity enforcement, and automatic **Backup Owner** assignment |
-| **Ageing / SLA Risk** | Deterministic **Business-Hours SLA Calculator** (Mon–Fri 09:00–17:00), traffic-light monitoring (**Green / Amber / Red**), 4 ageing buckets, and automated **L0 Owner → L1 Team Lead → L2 Department Manager** escalations |
-| **Limited Visibility** | Real-time **Management BI Dashboard** (8 KPI Cards + 6 interactive SVG visuals + cross-slicers), first-class **Exception Management**, and an immutable **Audit History** |
-
----
-
-## 2. System Architecture & Microsoft Power Platform Alignment
-
-### End-to-End Controlled Workflow Architecture
-
-```mermaid
-flowchart TD
-    subgraph Intake["Approved Intake Channels (3 Methods)"]
-        C1["Channel 1: Web / Microsoft Form<br/>POST /api/intake/form"]
-        C2["Channel 2: Inbound Email Parser<br/>POST /api/intake/email"]
-        C3["Channel 3: CRM API & CSV Batch<br/>POST /api/intake/api | /batch"]
-    end
-
-    C1 --> P1
-    C2 --> P1
-    C3 --> P1
-
-    subgraph Engine["9-Step ACID Workflow Pipeline (server/src/engine/)"]
-        P1["1. Create Intake Record<br/>(Raw Payload + Idempotency)"]
-        P2["2. Data Normalization<br/>(Company Suffixes, Email, Phone, Vocab)"]
-        P3["3. Mandatory-Field Validation<br/>(Completeness, Format, Consistency, Business Rules)"]
-        P4["4. Indexed Duplicate Detection<br/>(Email | Co+Phone | Co+Contact | NormCo+Domain)"]
-        P1 --> P2 --> P3 --> P4
-    end
-
-    P3 -- "Validation Failed" --> VQ["Validation Exception &<br/>Inline Reviewer Correction"]
-    VQ -- "Revalidate" --> P4
-
-    P4 -- "High / Medium Match" --> DQ["Duplicate Review Queue<br/>(Merge / Keep / Reject / False Positive)"]
-    P4 -- "Low (Unique)" --> REG["5. Central Lead Register<br/>(SQLite WAL · Dataverse-Aligned)"]
-    DQ -- "Keep New / False Positive" --> REG
-
-    REG --> A1["6. Rule-Based Assignment & Load Balancing<br/>(Product / Region / Segment + Backup Owner)"]
-    A1 -- "No Available Owner" --> EX["First-Class Exception Register"]
-    A1 -- "Assigned" --> SLA["7. Business-Hours SLA Clock<br/>(Green On Track · Amber ≤4h · Red Breached)"]
-
-    SLA --> NOTIF["8. Multi-Channel Notifications & Escalations<br/>(Owner -> Team Lead -> Department Manager)"]
-    SLA --> EX
-    NOTIF --> BI["Management BI Dashboard (8 KPIs + 6 Visuals)<br/>& Immutable Global Audit History"]
-    EX --> BI
-```
-
-### Alignment with the Microsoft Power Platform Proposal
-
-Every component proposed in Section 2 & Section 17 of the specification is fully implemented as an immediately runnable, zero-dependency enterprise application with clean 1:1 migration mapping to a corporate Microsoft 365 / Dataverse tenant:
-
-| Proposal Component | Microsoft Target Stack | MVP Realization |
-| :--- | :--- | :--- |
-| **Lead Intake** | Power Apps / Power Automate / Approved APIs | 3 unified intake channels with idempotent REST webhooks, email extraction parser, and structured CSV/JSON batch ingestion |
-| **Central Lead Register** | Dataverse *(preferred)* / SharePoint | Normalized SQLite WAL relational database mirroring Dataverse tables, lookup FKs, and controlled choices ([Data Dictionary](./docs/DATA_DICTIONARY.md)) |
-| **Workflow & Automation** | Power Automate Flows | Pure TypeScript workflow modules (`normalizer`, `validator`, `deduplicator`, `assigner`, `sla`, `pipeline`) running inside ACID transactions |
-| **Operational User Interface** | Power Apps | Operational Dashboard (6 queues + Lead Register), Lead 360° Detail, Inline Correction, Side-by-Side Duplicate Review, Exception Manager, Admin Rules |
-| **Management Dashboard** | Power BI | Live Executive BI Analytics with all 8 KPI cards, all 6 recommended visuals, dynamic slicers, and CSV export |
-
----
-
-## 3. Visual Walkthrough & Screenshots of the MVP
-
-All screenshots below were captured directly from the live running application at 1440×900 Retina (2x DPI) with zero runtime errors.
-
-### 3.1 Operational Lead Workspace (Main Dashboard & Central Lead Register)
-The operational landing workspace displays all **6 instant queue cards** (`My New Leads`, `My Overdue Leads`, `Approaching SLA`, `Duplicate Reviews`, `Open Exceptions`, `Completed Leads`), multi-facet filters (Status, SLA Traffic Light, Intake Channel, Ageing Category, Full-Text Search), one-click **Run SLA Check**, **Export CSV**, and the complete **Central Lead Register** table.
-
-![Operational Lead Workspace](screenshots/01-operational-dashboard.png)
-
----
-
-### 3.2 Lead 360° Detail Page, Lifecycle Stepper, Live SLA & Audit Timeline
-Clicking any lead opens its 360° workspace featuring the **8-stage Lead Lifecycle Stepper**, live **SLA Countdown & Progress Bar**, **Escalation Chain (`L0 Owner → L1 Team Lead → L2 Manager`)**, ownership & manual reassignment, inline **Exception History**, verbatim **Intake Capture Record** JSON, and complete chronological **Activity & Audit History**.
-
-![Lead 360 Detail Lifecycle](screenshots/02-lead-detail-lifecycle.png)
-
----
-
-### 3.3 Incomplete / Invalid Lead Handling & Inline Revalidation
-Instead of hiding poor-quality records, invalid leads are visibly quarantined with `Validation Failed` status, itemized rule diagnostics (`Completeness`, `Format`, `Data Consistency`, `Business Rule`), red-highlighted fields, and one-click **Save Corrections & Re-Run Validation** that automatically resolves the validation exception and resumes duplicate checking, assignment, and SLA tracking.
-
-![Validation Failed Inline Correction](screenshots/03-validation-failed-correction.png)
-
----
-
-### 3.4 Multi-Channel Lead Intake Hub & Live 9-Step Pipeline Visualizer
-Supports all **3 approved intake channels** (`Channel 1: Web / Microsoft Form`, `Channel 2: Automated Email Parser` with live extraction preview, and `Channel 3: Existing System CRM API` with `Idempotency-Key` + `CSV Batch Import`). Submitting a lead renders the real-time step-by-step execution trace with millisecond timings.
-
-![Multi-Channel Lead Intake Hub](screenshots/04-lead-intake-pipeline.png)
-
----
-
-### 3.5 Side-by-Side Duplicate Review Queue
-Displays **New Lead vs Existing Master Lead** side-by-side across Company, Contact, Email, Phone, Source, and Created Date with highlighted **Rule Match Proof** — explicitly demonstrating normalized company matching (`"ABC SDN. BHD."` → `"abc"` matching `"ABC Sdn Bhd"` + corporate email domain) — and all **4 governed reviewer actions** (`Merge / Link`, `Keep as New`, `Reject`, `Mark as False Positive`).
-
-![Side-by-Side Duplicate Review](screenshots/05-duplicate-review.png)
-
----
-
-### 3.6 First-Class Exception Management Workspace
-Tracks every workflow blocker (`Missing mandatory information`, `Invalid data`, `Possible duplicate`, `No owner available`, `Assignment failure`, `SLA approaching`, `SLA breach`, `Integration failure`) with Exception ID, Lead ID, Severity, Owner, Created Date, Status (`Open`, `In Review`, `Escalated`, `Resolved`), Resolution notes, and inline management controls.
-
-![Exception Management](screenshots/06-exception-management.png)
-
----
-
-### 3.7 Management BI Dashboard (8 KPI Cards & 6 Interactive Visuals)
-Executive visibility with interactive cross-slicers (**Region**, **Channel**, **Product**, **Segment**), all **8 KPI cards** (`Total Leads`, `New Leads`, `Assigned Leads`, `Open Leads`, `Converted Leads`, `SLA Compliance %`, `Overdue Leads`, `Duplicate Rate`), and all **6 recommended visuals** (`Lead Volume by Source`, `SLA Performance` donut, `Lead Volume by Owner` workload vs capacity, `Lead Ageing` 4-bucket columns, `Lead Status Funnel`, and `Exception Analysis`).
-
-![Management BI Dashboard](screenshots/07-management-bi-dashboard.png)
-
----
-
-### 3.8 Immutable Global Audit History
-Complete system-wide audit trail logging every automated flow (`Intake Automation`, `Validation Flow`, `Duplicate Flow`, `Assignment Flow`, `Notification Flow`, `SLA Monitor`, `Escalation Flow`) and every human user decision with instant search, actor filtering, and CSV compliance export.
-
-![Immutable Audit History](screenshots/08-audit-history.png)
-
----
-
-### 3.9 Workflow Rules, Team Capacity, SLA Configuration & 5-Role RBAC Matrix
-Administrator control panel for business-hours SLA parameters, load-balancing strategy (`Current Workload + Round-Robin`, `Strict Round-Robin`, `Priority-Weighted`), priority-ordered Assignment Rules, real-time Owner Availability (`Available` / `Out of Office`) & Capacity limits, controlled vocabularies, and the enforced **5-Role RBAC Matrix**.
-
-![Admin Rules, Capacity & RBAC](screenshots/09-admin-rules-rbac.png)
-
----
-
-### 3.10 Notifications & Automated Escalations Center
-Displays all lifecycle alerts (`New Lead`, `Approaching SLA`, `SLA Breached`, `Escalation`, `Validation Failed`, `Duplicate Review`, `Assignment Failure`) with SLA due timestamps, multi-channel delivery logs (`In-App`, `Email`, `Teams`), direct lead links, and visual escalation path tracking.
-
-![Notifications & Escalations Center](screenshots/10-notifications-escalations.png)
-
----
-
-## 4. Deep Feature Breakdown (Sections 1–18 Compliance)
-
-- **3 Approved Intake Channels (Section 3)**
-  - **Channel 1 — Web / Microsoft Form**: Structured submission UI with mandatory indicators, controlled dropdowns, and one-click presets (*Valid Enterprise Cloud Lead*, *Incomplete/Invalid Lead*, *Duplicate ABC SDN. BHD.*).
-  - **Channel 2 — Email Parser**: Extracts structured (`Key: Value`) and unstructured inquiry fields (company, contact, email, phone, product keywords, region keywords, urgency) with live preview before ingestion.
-  - **Channel 3 — CRM API & Structured File Import**: REST API `POST /api/intake/api` supporting `X-API-Source` and `Idempotency-Key` safe retries, plus `POST /api/intake/batch` CSV/JSON ingestion with downloadable template.
-- **Central Lead Register (Section 4)**: Full 40+ column master record covering Lead Information, Ownership (`Assigned Owner`, `Team`, `Assignment Date`, `Assigned By`, `Backup Owner`), all **10 Statuses**, SLA fields (`Created`, `Target`, `Due`, `First Response`, `Completion`, `Ageing`, `SLA Status`), and Control Fields (`Duplicate Flag`, `Exception Flag`, `Validation Status`, `Last Updated`, `Created By`, `Modified By`).
-- **4-Layer Mandatory-Field Validation (Section 5)**:
-  - *Completeness*: `Lead Name`, `Company`, `Contact Name`, `Email`, `Lead Source`, `Product / Service Interest`.
-  - *Format*: RFC-compliant email regex + 7–15 digit phone validation.
-  - *Data Consistency*: Controlled selections for Country/Region, Lead Source, Product Categories, and Industry.
-  - *Business Rules*: Enterprise & Government leads require Country/Region; Government leads reject public consumer domains (`@gmail.com`, etc.); Critical priority requires direct Phone; disposable email domains blocked.
-- **4-Rule Indexed Duplicate Detection (Section 6)**:
-  1. **High Confidence**: Exact normalized `Email == existing email`.
-  2. **High Confidence (Additional Match)**: `Normalized Company + Normalized Phone`.
-  3. **Medium Confidence**: `Normalized Company + Contact Name`.
-  4. **Medium Confidence (Additional Comparison)**: `Normalized Company + Corporate Email Domain` (ignores public webmail domains; strips legal entity suffixes so `"ABC Sdn Bhd"` and `"ABC SDN. BHD."` normalize identically to `"abc"`).
-- **Rule-Based Assignment & Load Balancing (Section 7)**:
-  - Routes by **Product** (`Cloud → Cloud Specialist`, `Security → Security Specialist`, `Data → Data Specialist`), **Region** (`Malaysia → Malaysia Sales Team`, `Singapore → Singapore Sales Team`), and **Lead Type** (`Enterprise → Enterprise Sales`, `SME → SME Sales`).
-  - Balances eligible owners by **Current Workload**, **Round-Robin (`last_assigned_at`)**, **Team Availability**, and **Priority Level**, and assigns a **Backup Owner**.
-  - When all eligible team owners are unavailable or at capacity, creates a `No owner available` exception and alerts the **Team Lead**.
-- **Business-Hours SLA & Ageing Monitoring (Section 10)**:
-  - Strictly computes deadlines within business hours (**Mon–Fri 09:00–17:00 UTC**): e.g., **Monday 09:00 + 8 business hours = Monday 17:00**; Friday afternoon automatically rolls over weekends to Monday.
-  - Traffic-light SLA states: **Green — On Track**, **Amber — Approaching SLA (≤ 4 business hours remaining)**, **Red — Breached**, plus **Met** (completed on time) and **Paused** (held in Validation Failed / Duplicate Review).
-  - Ageing Categories: **`< 1 day`**, **`1–2 days`**, **`3–5 days`**, **`> 5 days`**.
-
----
-
-## 5. Performance, Efficiency & Quality Benchmarks
-
-LeadFlow was engineered with **zero external runtime dependencies** directly on Node.js 22's native TypeScript, HTTP, Zlib (Brotli/Gzip), and C-level SQLite (`node:sqlite`) primitives, eliminating bloat, cold-start lag, and third-party dependency vulnerabilities.
-
-### Verified Benchmark (`npm run benchmark`)
-Ingesting **1,000 leads** end-to-end through the full **9-step ACID pipeline** (intake archival, normalization, 4-layer validation, 4 indexed duplicate lookups, workload-balanced assignment, business-hours SLA computation, notification dispatch, and audit history writes):
-
-| Metric | Measured Result |
-| :--- | :--- |
-| **Total Leads Processed (Full 9-Step ACID Pipeline)** | `1,000 leads` |
-| **Total Elapsed Time** | `1,054.4 ms` |
-| **Sustained Throughput** | **`948 leads / sec`** |
-| **Average End-to-End Latency** | **`1.05 ms / lead`** |
-| **P50 / P95 / P99 Latency** | `1.05 ms` / `1.38 ms` / `1.72 ms` |
-| **External npm Dependencies** | **`0`** (`0 MB node_modules`, `0 CVEs`) |
-| **HTTP Response Compression** | Automatic **Brotli (`br`)** & **Gzip** + **ETag** caching |
-| **Database Engine Optimizations** | SQLite **WAL mode**, **256-slot LRU Prepared Statement Cache**, **14 partial & composite indexes** |
-
----
-
-## 6. Quick Start (Zero-Install Native Execution)
-
-### Requirements
-- **Node.js ≥ 22.13.0** (no `npm install` or build step required!)
-
-### Run Locally in 2 Seconds
+Use **Node.js 22.13 or newer**. The application uses Node’s native TypeScript execution, HTTP server, and SQLite module. The browser client is served directly from `public/`.
 
 ```bash
-# 1. Clone the repository
-git clone https://github.com/LeowBrandon/Lead-Consolidation-MVP.git
+git clone --branch feat/initial-prototype https://github.com/LeowBrandon/Lead-Consolidation-MVP.git
 cd Lead-Consolidation-MVP
-
-# 2. Start the server (auto-initializes SQLite WAL DB & seeds 27 APAC enterprise leads on first boot)
 npm start
 ```
 
-Open **`http://localhost:4000`** in your browser.
+Open `http://127.0.0.1:4000` in your browser. First startup creates the SQLite database and seeds 27 demo leads across different queues. Use the **Active Persona** selector in the sidebar to exercise the supported roles.
 
-### Development, Testing & Maintenance Commands
+| Setting | Default | How it is used |
+| --- | --- | --- |
+| `HOST` | `127.0.0.1` | Loopback binding for local demo evaluation |
+| `PORT` | `4000` | HTTP listener port |
+| `DB_PATH` | `server/data/lead_consolidation.db` | SQLite file. Set to `:memory:` for a disposable demo state. |
 
 ```bash
-npm run dev          # Run with native Node --watch auto-reload
-npm test             # Execute all 17 Unit, Functional, Integration, Workflow & RBAC tests
-npm run benchmark    # Run 1,000-lead end-to-end throughput & latency benchmark
-npm run seed:reset   # Reset database and re-seed pristine 27-lead demo dataset
+npm run dev        # Restart on source changes
+npm test           # Run engine and API regression tests
+npm run benchmark  # Measure the synthetic intake workload
+DB_PATH=:memory: npm start
 ```
 
----
+`npm run seed:reset` replaces the default database with the demo dataset. Stop the server first and use this command only for disposable demo data. To retain a demo session, restart with the same file-backed `DB_PATH`.
 
-## 7. REST API Reference
+### Walk through a lead
 
-All endpoints accept `X-User-Id` or `X-User-Role` headers to enforce 5-role RBAC permissions.
+1. Open **Lead Intake** and choose **Valid Enterprise Cloud Lead**. Submit the form. Check the pipeline trace and open the assigned lead.
+2. Submit the **Incomplete / Invalid Lead** preset. Its record remains visible under **Validation Failed** and has an exception. As a reviewer, correct the fields and revalidate it.
+3. Submit the **Duplicate (ABC SDN. BHD.)** preset. Open **Duplicate Review** to inspect both records and the rule that matched them. Keeping a candidate as new or marking it as a false positive releases it to assignment.
+4. Open an assigned lead. Changing its status to **In Progress** logs first response. Use **Notifications** and **Exceptions** to inspect SLA warnings and escalations in the seed dataset.
+5. Open **Management BI** and apply region, intake channel, product, or segment filters. The KPI cards, plots, and CSV export use the selected population.
+6. Switch personas to verify permitted actions and then open **Audit History** as a reviewer, team lead, or administrator to trace decisions.
 
-| Method | Endpoint | Permission | Purpose |
-| :--- | :--- | :--- | :--- |
-| `GET` | `/api/health` | Public | Service health & runtime telemetry |
-| `GET` | `/api/auth/me` | Authenticated | Active actor profile, role permissions, unread notification count |
-| `GET` | `/api/auth/users` | Authenticated | Directory of all personas, teams, workloads, and availability |
-| `POST` | `/api/intake/form` | `lead:create` | **Channel 1**: Web / Microsoft Form lead intake |
-| `POST` | `/api/intake/email/preview` | Authenticated | **Channel 2**: Live email field extraction preview |
-| `POST` | `/api/intake/email` | `lead:create` | **Channel 2**: Automated inbound email ingestion |
-| `POST` | `/api/intake/api` | `lead:create` | **Channel 3**: CRM/API webhook intake (`X-API-Source`, `Idempotency-Key`) |
-| `POST` | `/api/intake/batch` | `lead:create` | **Channel 3**: Structured CSV / JSON batch ingestion (up to 500 rows) |
-| `GET` | `/api/leads` | Role-scoped | Central Lead Register query (queue, status, SLA, channel, ageing, search, CSV export) |
-| `GET` | `/api/leads/:leadId` | Role-scoped | 360° lead detail, matched duplicate, intake payload, exceptions, audit logs |
-| `PATCH` | `/api/leads/:leadId` | `lead:update_*` | Update lead attributes or advance lifecycle status |
-| `POST` | `/api/leads/:leadId/revalidate` | `validation:review` | Inline correction & workflow revalidation for `Validation Failed` leads |
-| `POST` | `/api/leads/:leadId/reassign` | `lead:reassign` | Manual owner reassignment & assignment-exception resolution |
-| `POST` | `/api/leads/:leadId/escalate` | `escalation:manage` | Escalate lead along `Owner → Team Lead → Department Manager` |
-| `GET` | `/api/duplicates` | Authenticated | List side-by-side duplicate pairs (`include_resolved=true` optional) |
-| `POST` | `/api/duplicates/:leadId/resolve` | `duplicate:review` | Resolve via `Merge / Link`, `Keep as New`, `Reject`, or `Mark as False Positive` |
-| `GET` | `/api/exceptions` | `exception:view` | Query Exception Management register & summary counts |
-| `PATCH` | `/api/exceptions/:exceptionId` | `exception:resolve` | Update status (`Open`, `In Review`, `Escalated`, `Resolved`) & resolution notes |
-| `GET` | `/api/dashboard/operational` | `dashboard:operational` | Live counts for all 6 operational queue cards |
-| `GET` | `/api/dashboard/management` | `dashboard:management` | All 8 BI KPIs + 6 visual datasets with Region/Channel/Product/Segment slicers |
-| `GET` | `/api/notifications` | Role-scoped | Notification inbox & unread counter |
-| `POST` | `/api/sla/sweep` | Authenticated | Execute on-demand SLA breach & L2 escalation sweep |
-| `GET` | `/api/audit` | `audit:view` | Query immutable global audit trail & CSV export |
-| `GET` | `/api/admin/overview` | Authenticated | Fetch SLA config, assignment rules, team capacities, vocabularies & RBAC matrix |
-| `PATCH` | `/api/admin/config` | `admin:manage` | Update SLA hours, thresholds, business hours, and load-balancing strategy |
-| `POST/PATCH/DELETE` | `/api/admin/rules(/:id)` | `admin:manage` | Create, toggle, update, or remove assignment rules |
-| `PATCH` | `/api/admin/users/:userId` | `admin:manage` | Toggle owner availability (`Available` / `Out of Office`) and max capacity |
+## Workflow and architecture
 
----
-
-## 8. Role-Based Access Control (5-Role Security Model)
-
-Use the **Active Persona** selector in the bottom-left sidebar to immediately test all 5 enforced security tiers:
-
-| Role | Seeded User(s) | Capabilities & Enforced Restrictions |
-| :--- | :--- | :--- |
-| **Lead User** | Wei Lun Chong, Chloe Ong, Nurul Aisyah, Priya Nair, Marcus Lim, Daniel Wong, Siti Rahmah, Hafiz Ibrahim | Create leads; view & update leads assigned to them; **blocked (`403`)** from Management BI, global audit, duplicate resolution, and admin settings |
-| **Lead Reviewer** | Aiman Hakim | Review & correct `Validation Failed` leads inline; resolve side-by-side `Duplicate Review` pairs; resolve data-quality exceptions; view global audit trail |
-| **Team Lead** | Rachel Tan | Full register visibility; reassign owners; manage L1/L2 SLA escalations; resolve exceptions; access Management BI |
-| **Management** | Faridah Aziz | Read-only enterprise Management BI dashboards, KPIs, and audit overview; **cannot mutate leads (`403`)**; contact phone/email automatically **PII-masked** (`•••• ••9912`, `na•••@meridianbank.com.my`) |
-| **Administrator** | Leow Jin Tao | Full system governance across assignment rules, load-balancing strategy, SLA settings, team availability/capacities, and workflow controls |
-
----
-
-## 9. Automated Testing & Verification Evidence
-
-All **17 automated tests** covering every Functional, Integration, Workflow, and RBAC Security requirement in Proposal Section 19 pass cleanly (`npm test`):
-
-- **Unit Tests (`server/src/tests/engine.test.ts`)**: Company suffix normalization (`ABC Sdn Bhd` === `ABC SDN. BHD.`), email/phone/vocabulary normalization, 4-layer validator rules, deterministic business-hours SLA math (`Mon 09:00 + 8h = Mon 17:00`, weekend rollover), 4 ageing buckets, and Channel 2 email parsing.
-- **Functional, Integration, E2E Workflow & RBAC Tests (`server/src/tests/workflow.test.ts`)**: Full `TC-01` through `TC-10` verification including valid lifecycle closure, missing mandatory fields + inline revalidation, invalid email/business rules, exact & normalized duplicate detection + Merge/False Positive resolution, load balancing + assignment failure, SLA approaching + breach + L2 escalation, 3-channel integration with API idempotency & CSV batch import, and 5-role RBAC + PII masking.
-- **Headless Chromium E2E Visual Audit**: All 10 views verified with `0` console errors, `0` uncaught exceptions, and `0` HTTP ≥ 400 responses.
-
-See the complete formal test matrix in [**`docs/TEST_EVIDENCE.md`**](./docs/TEST_EVIDENCE.md).
-
----
-
-## 10. Project Structure & Phase 5 Handover Documentation
-
-```text
-Lead-Consolidation-MVP/
-├── pdf-1789187450588.pdf             # Original Lead Consolidation MVP proposal
-├── README.md                         # Complete overview, architecture, API reference & screenshots
-├── package.json                      # Zero-dependency Node 22 native scripts
-├── shared/
-│   └── types.ts                      # Strict shared domain model, vocabularies & RBAC matrix
-├── server/src/
-│   ├── index.ts                      # Production HTTP server + 60s automated SLA sweep
-│   ├── app.ts                        # Modular app factory (used by both runtime & tests)
-│   ├── http/router.ts                # Zero-dep router, Brotli/Gzip, ETag static host & .inject()
-│   ├── db/                           # SQLite WAL connection + LRU stmt cache, schema, demo seeder
-│   ├── engine/                       # normalizer, validator, deduplicator, assigner, sla, emailParser, pipeline
-│   ├── middleware/rbac.ts            # 5-role RBAC enforcement & Management PII masking
-│   ├── routes/                       # auth, intake, leads, duplicates, exceptions, dashboard, notifications, audit, admin
-│   └── tests/                        # engine.test.ts, workflow.test.ts, benchmark.test.ts
-├── public/                           # Zero-dependency ES2022 + Vanilla CSS SPA
-│   ├── index.html
-│   ├── css/                          # tokens.css, layout.css, components.css
-│   └── js/                           # app.js, api.js, charts.js, components.js, icons.js, pages/*.js
-├── screenshots/                      # 10 Retina (2x DPI) live application screenshots
-└── docs/                             # Complete Phase 5 Handover Documentation (PDF Page 20)
-    ├── USER_GUIDE.md
-    ├── TECHNICAL_ARCHITECTURE.md
-    ├── WORKFLOW_DOCUMENTATION.md
-    ├── DATA_DICTIONARY.md
-    ├── CONFIGURATION_GUIDE.md
-    └── TEST_EVIDENCE.md
+```mermaid
+flowchart LR
+    A[Form / email / CRM / CSV] --> B[Capture and normalize]
+    B --> C{Validation}
+    C -->|Failure| D[Correction queue]
+    D --> C
+    C -->|Pass| E{Duplicate check}
+    E -->|Candidate| F[Review queue]
+    F -->|Keep or false positive| G[Assign owner]
+    F -->|Merge or reject| H[Keep decision history]
+    E -->|Unique| G
+    G -->|Owner available| I[Start first-response SLA]
+    G -->|No eligible owner| J[Assignment exception]
+    I --> K[Notify, monitor and escalate]
+    K --> L[Lifecycle, audit and dashboards]
+    J --> L
 ```
 
----
+| Proposal area | How the prototype implements it |
+| --- | --- |
+| Intake and register, pp. 2–4 | A single pipeline records source, channel, raw payload, and processing result. All intake paths use the same normalized lead model. CRM requests can supply an `Idempotency-Key` for retrying an already captured request. CSV supports quoted delimiters, escaped quotes, and multiline fields. Batch ingest accepts up to 500 records per request, with a 2 MiB HTTP body limit. |
+| Validation, p. 5 | Six mandatory fields, contact formats, controlled vocabularies, and conditional business rules. Examples include requiring a region for enterprise or government leads and a phone number for critical priority. Invalid records retain diagnostics and can be corrected in place. |
+| Duplicate review, p. 6 | Exact normalized email, or normalized company plus phone, gives high confidence. Company plus contact, or company plus a non-public email domain, gives medium confidence. Failed validation and pending review records are excluded as master candidates. The review records a merge or link, keep, reject, or false-positive decision. |
+| Assignment, p. 7 | Active rules match product, region, and lead type in configured priority order. Availability and capacity constrain the eligible pool. Workload, round-robin recency, or priority-weighted utilization determines the owner. Missing capacity generates an exception. The team field follows the selected owner. |
+| SLA and notifications, pp. 8–10 | The default first-response target is eight business hours, weekdays 09:00–17:00 UTC. Assignment starts the clock. The four-business-hour warning threshold and overdue escalation threshold are configurable. First response at the exact deadline is on time. Closed leads with no recorded response use their completion time. Business-hours duration excludes weekends, while breach uses the actual due timestamp. The scheduler evaluates active leads every 60 seconds. |
+| Exceptions and operations, pp. 11–12 | The register supports search, queue presets, filters, CSV export, and lead detail. Exceptions capture lead, type, severity, owner, status, and resolution. The detail view shows ownership, deadline, exception and audit history, and intake context for eligible personas. |
+| Management reporting, p. 13 | Eight KPI cards and charts cover source, ownership, ageing, SLA, funnel, and exception reasons. Open leads use the active workflow status list. SLA compliance is the share of deadline-tracked records whose current outcome is other than breached, including work still within target. Duplicate rate counts flagged or linked records in the filtered population. The funnel estimates progression from current status. |
+| Audit and role model, pp. 14–15 | Workflow events record actor, role, action, lead, and timestamp. Lead Users have scoped register access. Reviewers manage validation and duplicates. Team Leads handle reassignment and escalation. Management can read business reports. Administrators manage rules and settings. |
+| Technology and scope, pp. 16–23 | TypeScript workflow modules represent the proposed Power Automate logic. SQLite tables represent the register and related records. The ES module client represents the operational UI and management reporting. Connectors, tenant deployment, and business-user acceptance are separate work. |
 
-## 11. Future Enhancements Roadmap
+Ageing uses elapsed time from capture with cutoffs at 24, 48, and 120 hours. The proposal’s final band is malformed in the PDF, and the prototype interprets it as over five days. The published implementation counts the second band through 48 hours and the third through 120 hours.
 
-Aligned with Proposal Section 18, the clean modular engine architecture is ready to support Phase 2 capabilities without re-architecting the core register:
+### Integration and data boundaries
 
-- AI-assisted semantic duplicate matching (fuzzy/embedding similarity alongside deterministic rules)
-- Predictive AI lead scoring & conversion likelihood modeling
-- Natural-language lead classification for unstructured inbound emails
-- Bi-directional automated CRM synchronization (Dynamics 365 / Salesforce / HubSpot)
-- Native mobile push notifications & intelligent team workload forecasting
+The branch exposes endpoints for integrations and writes in-app notifications and delivery metadata. Connecting Microsoft Forms, a mailbox, a CRM, Dataverse, Power BI, or outbound email and Teams requires tenant configuration and credentials. The current code runs against local synthetic data.
+
+Demo role selection uses `X-User-Id` and `X-User-Role` with an Administrator default. These headers emulate identities on a trusted machine. Keep the application on loopback with synthetic records. Production use requires verified authentication, server-derived roles, data-access review for free-text fields and audit content, and approved connector configuration.
+
+## Screenshots
+
+Captured in Chromium at 1440 × 1000 from the seeded running application. The intake screenshot shows a submission exercised through the browser.
+
+| Screen | What to look for |
+| --- | --- |
+| [Operational workspace](screenshots/01-operational-dashboard.png) | Queue counts, register filters, and lead actions |
+| [Lead detail and lifecycle](screenshots/02-lead-detail-lifecycle.png) | Ownership, progress, response SLA, and audit |
+| [Validation correction](screenshots/03-validation-failed-correction.png) | Field errors and the revalidation path |
+| [Multi-channel intake](screenshots/04-lead-intake-pipeline.png) | Form, email parser, API and batch tabs, and pipeline trace |
+| [Duplicate review](screenshots/05-duplicate-review.png) | Candidate and master comparison with reviewer actions |
+| [Exception management](screenshots/06-exception-management.png) | Blockers, severity, escalation state, and resolution |
+| [Management BI](screenshots/07-management-bi-dashboard.png) | KPI cards, source and SLA views, and slicers |
+| [Audit history](screenshots/08-audit-history.png) | Actor and event filters |
+| [Rules and roles](screenshots/09-admin-rules-rbac.png) | SLA settings, assignment and availability controls |
+| [Notifications](screenshots/10-notifications-escalations.png) | Assignment notices, reminders, and escalation history |
+
+![Operational workspace and central lead register](screenshots/01-operational-dashboard.png)
+
+![Management dashboard with lead and SLA metrics](screenshots/07-management-bi-dashboard.png)
+
+## REST API
+
+| Method and route | Purpose |
+| --- | --- |
+| `GET /api/health` | Check application readiness |
+| `GET /api/auth/me`, `GET /api/auth/users` | Inspect current demo persona and role directory |
+| `POST /api/intake/form` | Submit structured form fields |
+| `POST /api/intake/email/preview`, `POST /api/intake/email` | Preview extraction and ingest an email payload |
+| `POST /api/intake/api` | Submit a CRM record. Accepts `X-API-Source` and `Idempotency-Key`. |
+| `POST /api/intake/batch` | Import `{records: [...]}` or `{format: "csv", content: "..."}` |
+| `GET /api/intake/records` | Read recent intake metadata and raw payload where the role permits it |
+| `GET /api/leads`, `GET /api/leads/:leadId` | Query register and detail. `format=csv` exports filtered rows. |
+| `PATCH /api/leads/:leadId` | Change permitted status and detail fields |
+| `POST /api/leads/:leadId/revalidate`, `/reassign`, `/escalate` | Reviewer and lead-owner workflow actions |
+| `GET /api/duplicates`, `POST /api/duplicates/:leadId/resolve` | Reviewer queue and decisions. A record outside the queue returns 409 on resolution. |
+| `GET /api/exceptions`, `PATCH /api/exceptions/:exceptionId` | Exception filtering and resolution |
+| `GET /api/dashboard/operational`, `GET /api/dashboard/management` | Operational counts and management analytics |
+| `GET /api/notifications`, `POST /api/sla/sweep` | Notification inbox and on-demand SLA sweep |
+| `GET /api/audit` | Filter audit events or export CSV |
+| `GET /api/admin/overview`, `PATCH /api/admin/config` | Inspect configuration and update effective SLA or assignment settings |
+| `POST /api/admin/rules`, `PATCH /api/admin/rules/:id`, `DELETE /api/admin/rules/:id` | Manage prioritized assignment rules |
+| `PATCH /api/admin/users/:userId` | Admin changes to owner availability and capacity |
+
+Submit an API lead from the machine running the server.
+
+```bash
+curl --fail-with-body http://127.0.0.1:4000/api/intake/api \
+  -H 'Content-Type: application/json' \
+  -H 'X-API-Source: Local CRM demo' \
+  -H 'Idempotency-Key: local-demo-001' \
+  --data '{
+    "lead_name": "Cloud readiness assessment",
+    "company": "Example Systems Sdn Bhd",
+    "contact_name": "Aina Example",
+    "email": "aina@example.com",
+    "country_region": "Malaysia",
+    "product_interest": "Cloud",
+    "lead_type": "Enterprise"
+  }'
+```
+
+The response includes the intake ID, resulting lead and status, pipeline timings, and created exceptions or notifications. Retry with the same key to retrieve the existing record.
+
+## Verification and performance
+
+On Node.js 24.22.3, **21 automated tests passed**. Regressions cover malformed and multiline batches, SLA timing at the deadline and over long date spans, inconsistent SLA settings, duplicate master selection, and role-scoped intake access. Chromium loaded all ten captured screens and submitted a valid form lead through the UI. See [test evidence](docs/TEST_EVIDENCE.md).
+
+The intake benchmark measures 1,000 synthetic pipeline calls using in-memory SQLite and no HTTP transport. Each version ran five times in alternating order on the same cloud machine. Median elapsed time fell from **497.3 ms** at `27dfb71` to **418.6 ms**, about **16% less elapsed time**. Equivalent median throughput was about 2,010 and 2,389 leads per second. This workload contains successful, duplicate, and invalid submissions. File persistence and deployment traffic have different costs.
+
+SQLite query plans now use the partial email index for the exact-email lookup. The pipeline reuses its loaded settings for assignment, workload counts use the owner/status index, and business-hours calculations count whole weeks arithmetically.
+
+## Repository layout and handover
+
+| Path | Contents |
+| --- | --- |
+| `server/src/index.ts` | Listener, database startup, and SLA timer |
+| `server/src/db/` | SQLite schema, connection, and synthetic seed data |
+| `server/src/engine/` | Validation, normalization, duplicate detection, assignment, SLA, and pipeline |
+| `server/src/routes/` | Intake, register, review, dashboards, notifications, and administration |
+| `server/src/tests/` | Node test suites and benchmark harness |
+| `shared/types.ts` | Domain vocabulary and role permissions |
+| `public/` | Browser application, styling, and charts |
+| `screenshots/` | Captured interface evidence |
+
+Read the [user guide](docs/USER_GUIDE.md), [configuration guide](docs/CONFIGURATION_GUIDE.md), [data dictionary](docs/DATA_DICTIONARY.md), [architecture](docs/TECHNICAL_ARCHITECTURE.md), and [workflow reference](docs/WORKFLOW_DOCUMENTATION.md) for setup and handover details.

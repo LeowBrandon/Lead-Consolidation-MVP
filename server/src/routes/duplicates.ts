@@ -14,7 +14,7 @@ import { applyFieldLevelSecurity, requirePermission } from '../middleware/rbac.t
 
 export function registerDuplicateRoutes(app: HttpApp, db: Database): void {
   // List Duplicate Review Queue (and optionally recently resolved duplicate reviews)
-  app.get('/api/duplicates', async (req) => {
+  app.get('/api/duplicates', { preHandler: [requirePermission('duplicate:review')] }, async (req) => {
     const q = req.query as { include_resolved?: string };
     const config = loadSystemConfig(db);
     const now = new Date();
@@ -72,6 +72,9 @@ export function registerDuplicateRoutes(app: HttpApp, db: Database): void {
 
       const newRow = db.get<LeadDbRow>('SELECT * FROM leads WHERE lead_id = ?', leadId);
       if (!newRow) return reply.code(404).send({ error: `Lead ${leadId} not found.` });
+      if (newRow.status !== 'Duplicate Review') {
+        return reply.code(409).send({ error: 'This lead is no longer pending duplicate review.' });
+      }
 
       const now = new Date();
       const nowIso = now.toISOString();
@@ -202,7 +205,7 @@ export function registerDuplicateRoutes(app: HttpApp, db: Database): void {
             nowIso,
           );
 
-          finalizeAssignmentAndSla(db, leadId, now, teamLead, createdExceptions, createdNotifications);
+          finalizeAssignmentAndSla(db, leadId, now, teamLead, createdExceptions, createdNotifications, config);
         }
       });
 

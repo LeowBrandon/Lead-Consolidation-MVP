@@ -167,7 +167,9 @@ export function registerLeadRoutes(app: HttpApp, db: Database): void {
       'SELECT * FROM audit_logs WHERE lead_id = ? ORDER BY created_at DESC, id DESC',
       leadId,
     );
-    const intakeRecord = db.get('SELECT * FROM intake_records WHERE lead_id = ? ORDER BY id DESC LIMIT 1', leadId) ?? null;
+    const intakeRecord = req.actor.role === 'Management'
+      ? null
+      : db.get('SELECT * FROM intake_records WHERE lead_id = ? ORDER BY id DESC LIMIT 1', leadId) ?? null;
     const notifications = db
       .all('SELECT * FROM notifications WHERE lead_id = ? ORDER BY created_at DESC', leadId)
       .map(hydrateNotification);
@@ -175,7 +177,11 @@ export function registerLeadRoutes(app: HttpApp, db: Database): void {
     let matchedLead = null;
     if (lead.duplicate_of_lead_id) {
       const mRow = db.get<LeadDbRow>('SELECT * FROM leads WHERE lead_id = ?', lead.duplicate_of_lead_id);
-      if (mRow) matchedLead = applyFieldLevelSecurity(hydrateLead(mRow, config, now), req.actor);
+      if (mRow && (req.actor.role !== 'Lead User' ||
+          mRow.assigned_owner_id === req.actor.id || mRow.backup_owner_id === req.actor.id ||
+          mRow.created_by === req.actor.name)) {
+        matchedLead = applyFieldLevelSecurity(hydrateLead(mRow, config, now), req.actor);
+      }
     }
 
     return {

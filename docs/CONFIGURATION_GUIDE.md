@@ -16,7 +16,7 @@
 | Variable | Default | Description |
 | :--- | :--- | :--- |
 | `PORT` | `4000` | HTTP port for both API (`/api/*`) and SPA UI (`/`) |
-| `HOST` | `0.0.0.0` | Network interface bind address |
+| `HOST` | `127.0.0.1` | Network interface bind address |
 | `DB_PATH` | `server/data/lead_consolidation.db` | Persistent SQLite WAL database file location |
 
 Example custom startup:

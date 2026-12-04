@@ -19,7 +19,7 @@ export const DEFAULT_CONFIG: SystemConfig = {
 export function loadSystemConfig(db: Database): SystemConfig {
   const rows = db.all<{ key: string; value: string }>('SELECT key, value FROM system_config');
   const map = new Map(rows.map((r) => [r.key, r.value]));
-  return {
+  const config = {
     sla_default_business_hours: Number(map.get('sla_default_business_hours') ?? DEFAULT_CONFIG.sla_default_business_hours),
     sla_approaching_threshold_hours: Number(map.get('sla_approaching_threshold_hours') ?? DEFAULT_CONFIG.sla_approaching_threshold_hours),
     sla_escalation_overdue_hours: Number(map.get('sla_escalation_overdue_hours') ?? DEFAULT_CONFIG.sla_escalation_overdue_hours),
@@ -29,6 +29,20 @@ export function loadSystemConfig(db: Database): SystemConfig {
       (map.get('load_balancing_strategy') as SystemConfig['load_balancing_strategy']) ??
       DEFAULT_CONFIG.load_balancing_strategy,
   };
+  return isValidSlaConfig(config) ? config : { ...DEFAULT_CONFIG };
+}
+
+export function isValidSlaConfig(config: SystemConfig): boolean {
+  return (
+    Number.isInteger(config.business_hour_start) && Number.isInteger(config.business_hour_end) &&
+    config.business_hour_start >= 0 && config.business_hour_end <= 24 &&
+    config.business_hour_start < config.business_hour_end &&
+    Number.isFinite(config.sla_default_business_hours) &&
+    config.sla_default_business_hours > 0 && config.sla_default_business_hours <= 80 &&
+    Number.isFinite(config.sla_approaching_threshold_hours) && config.sla_approaching_threshold_hours >= 0 &&
+    Number.isFinite(config.sla_escalation_overdue_hours) && config.sla_escalation_overdue_hours >= 0 &&
+    ['workload_round_robin', 'round_robin', 'priority_weighted'].includes(config.load_balancing_strategy)
+  );
 }
 
 function isWeekendUTC(d: Date): boolean {
@@ -106,39 +120,34 @@ export function businessHoursBetween(
   const a = new Date(typeof fromInput === 'string' ? fromInput : fromInput.getTime());
   const b = new Date(typeof toInput === 'string' ? toInput : toInput.getTime());
 
-  if (a.getTime() === b.getTime()) return 0;
-
-  const sign = b.getTime() >= a.getTime() ? 1 : -1;
-  const start = sign === 1 ? new Date(a.getTime()) : new Date(b.getTime());
-  const end = sign === 1 ? new Date(b.getTime()) : new Date(a.getTime());
-
-  let totalMs = 0;
-  const cursor = new Date(start.getTime());
-
-  // Cap loop safely for extreme date spans (> 365 days falls back to fast arithmetic)
-  const diffDays = (end.getTime() - start.getTime()) / 86_400_000;
-  if (diffDays > 365) {
-    return sign * Math.round(diffDays * (5 / 7) * (businessEnd - businessStart) * 10) / 10;
+  const fromMs = a.getTime();
+  const toMs = b.getTime();
+  const sign = fromMs <= toMs ? 1 : -1;
+  const start = Math.min(fromMs, toMs);
+  const end = Math.max(fromMs, toMs);
+  const dayMs = 86_400_000;
+  const hourMs = 3_600_000;
+  const startDay = Math.floor(start / dayMs);
+  const endDay = Math.floor(end / dayMs);
+  const workingTime = (day: number, from: number, to: number): number => {
+    // 1970-01-01 was Thursday.
+    const weekday = ((day + 4) % 7 + 7) % 7;
+    if (weekday === 0 || weekday === 6) return 0;
+    return Math.max(0, Math.min(to, businessEnd * hourMs) - Math.max(from, businessStart * hourMs));
+  };
+  if (startDay === endDay) {
+    return sign * workingTime(startDay, start - startDay * dayMs, end - startDay * dayMs) / hourMs;
   }
 
-  while (cursor.getTime() < end.getTime()) {
-    if (!isWeekendUTC(cursor)) {
-      const winStart = new Date(cursor.getTime());
-      winStart.setUTCHours(businessStart, 0, 0, 0);
-      const winEnd = new Date(cursor.getTime());
-      winEnd.setUTCHours(businessEnd, 0, 0, 0);
-
-      const segStart = Math.max(cursor.getTime(), winStart.getTime());
-      const segEnd = Math.min(end.getTime(), winEnd.getTime());
-      if (segEnd > segStart) {
-        totalMs += segEnd - segStart;
-      }
-    }
-    cursor.setUTCDate(cursor.getUTCDate() + 1);
-    cursor.setUTCHours(0, 0, 0, 0);
+  const wholeDays = endDay - startDay - 1;
+  const fullWeeks = Math.floor(wholeDays / 7);
+  let total = fullWeeks * 5 * (businessEnd - businessStart) * hourMs;
+  total += workingTime(startDay, start - startDay * dayMs, dayMs);
+  total += workingTime(endDay, 0, end - endDay * dayMs);
+  for (let day = endDay - wholeDays % 7; day < endDay; day++) {
+    total += workingTime(day, 0, dayMs);
   }
-
-  return sign * Math.round((totalMs / 3600_000) * 100) / 100;
+  return sign * total / hourMs;
 }
 
 export function computeAgeing(createdAt: string, now = new Date()): {
@@ -184,37 +193,21 @@ export function computeLiveSla(
     };
   }
 
-  if ((TERMINAL_STATUSES as readonly string[]).includes(lead.status)) {
-    const endRef = lead.first_response_at
-      ? new Date(lead.first_response_at)
-      : lead.completion_at
-        ? new Date(lead.completion_at)
-        : now;
-    const rem = businessHoursBetween(endRef, lead.sla_due_at, config.business_hour_start, config.business_hour_end);
+  const dueMs = Date.parse(lead.sla_due_at);
+  const terminal = TERMINAL_STATUSES.includes(lead.status);
+  const response = lead.first_response_at ?? (terminal ? lead.completion_at ?? now : null);
+  if (response) {
+    const responseMs = new Date(response).getTime();
     return {
-      sla_status: rem >= 0 ? 'Met' : 'Breached',
-      sla_remaining_business_hours: rem,
+      sla_status: responseMs <= dueMs ? 'Met' : 'Breached',
+      sla_remaining_business_hours: businessHoursBetween(
+        response, lead.sla_due_at, config.business_hour_start, config.business_hour_end,
+      ),
     };
   }
 
-  // If owner logged First Response before SLA deadline and lead is actively being worked/qualified, initial SLA is On Track (Met)
-  if (
-    lead.first_response_at &&
-    ['In Progress', 'Waiting for Customer', 'Qualified'].includes(lead.status)
-  ) {
-    const respRem = businessHoursBetween(
-      lead.first_response_at,
-      lead.sla_due_at,
-      config.business_hour_start,
-      config.business_hour_end,
-    );
-    if (respRem >= 0) {
-      return { sla_status: 'On Track', sla_remaining_business_hours: respRem };
-    }
-  }
-
   const remaining = businessHoursBetween(now, lead.sla_due_at, config.business_hour_start, config.business_hour_end);
-  if (remaining <= 0) {
+  if (now.getTime() > dueMs) {
     return { sla_status: 'Breached', sla_remaining_business_hours: remaining };
   }
   if (remaining <= config.sla_approaching_threshold_hours) {

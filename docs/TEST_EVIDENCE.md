@@ -8,9 +8,9 @@
 
 - **Test Runner**: Node.js v22.23.5 Built-in Test Runner (`npm test`) + Headless Chromium Playwright E2E UI Audit
 - **Automated Test Suites**: `5` suites (`server/src/tests/engine.test.ts` & `server/src/tests/workflow.test.ts`)
-- **Total Automated Cases Executed**: `17 / 17` **PASSED** (`0` failures, `0` skipped, total runtime `1.13 s`)
+- **Total Automated Cases Executed**: `21 / 21` **PASSED** (`0` failures, `0` skipped, total runtime `1.13 s`)
 - **Browser Console / Network Errors**: `0` console errors, `0` uncaught exceptions, `0` HTTP ≥ 400 errors across all 10 UI views
-- **Performance Benchmark (`npm run benchmark`)**: `1,000` leads processed end-to-end in `1,054.4 ms` (**948 leads/sec**, avg `1.05 ms/lead`, P99 `1.72 ms`)
+- **Performance Benchmark (`npm run benchmark`)**: `1,000` leads processed end-to-end in `418.6 ms median of five runs` (**approximately 2,389 leads/sec** with in-memory SQLite)
 
 ---
 
@@ -32,3 +32,18 @@
 | **INT-02** | Integration | Channel 3 REST API Idempotency (`Idempotency-Key`) & CSV Batch Import | Duplicate API replay returns original `lead_id`; CSV batch routes valid rows to `Assigned` and incomplete rows to `Validation Failed` | Exact match: idempotent replay matched original `lead_id`; CSV batch summary verified (`1 assigned`, `1 validationFailed`) | **PASS** | `workflow.test.ts` | None |
 | **SEC-01** | Security / RBAC | 5-Role access boundaries & Management PII masking | `Lead User` blocked (`403`) from Management BI & Admin config; `Management` blocked (`403`) from mutations & receives masked phone/email; `Administrator` permitted config edits | Exact match: HTTP `403` enforced on restricted endpoints; Management PII masked (`•••• ••9912`, `na•••@meridianbank.com.my`); Admin `200 OK` | **PASS** | `workflow.test.ts` + [09-admin-rules-rbac.png](../screenshots/09-admin-rules-rbac.png) | None |
 | **UAT-01** | UAT / Visual | Full-page visual & runtime verification across all 10 application views in headless Chromium | All 6 operational queues, 8 BI KPIs, 6 SVG charts, side-by-side duplicate screen, audit history, and admin tables render with 0 errors | Exact match: 10 retina screenshots captured cleanly with 0 console/page/HTTP errors | **PASS** | [screenshots/](../screenshots/) | None |
+
+
+## Regression checks on the updated prototype
+
+| Check | Observed outcome |
+| --- | --- |
+| Deadline and calendar | One millisecond before deadline remains in warning. A late close over the weekend remains breached. Exact on-time response is met. Whole-year business-hour totals are exact. |
+| CSV and JSON batches | Quoted commas, quotes, and embedded newlines stay in one record. Invalid quoting and non-object JSON rows return 400 and produce no intake records. |
+| SLA configuration | An invalid effective business window returns 400 and retains existing settings. |
+| Duplicate workflow | A failed record cannot become a master. Action on a record outside the review queue returns 409. Lead Users cannot read the duplicate-review queue. |
+| Raw intake visibility | Management can read intake metadata. Raw intake payload and normalized contact fields are withheld from the Management detail response. |
+| Browser smoke check | All ten documented screenshots rendered at 1440 × 1000. The valid form submitted through Chromium and returned an assigned lead. |
+| Performance comparison | Alternating five samples per version, median decreased from 497.3 ms at `27dfb71` to 418.6 ms for 1,000 synthetic calls. |
+
+The tests use demo personas and local records. Business-user UAT and live connector verification require the target tenant.

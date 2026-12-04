@@ -444,3 +444,85 @@ describe('Lead Consolidation MVP — Functional, Integration, Workflow & RBAC Su
     }
   });
 });
+
+it('preserves multiline CSV fields and rejects malformed batches before writing', async () => {
+  const { app, db } = await buildApp();
+  try {
+    const accepted = await app.inject({
+      method: 'POST', url: '/api/intake/batch',
+      payload: { format: 'csv', content: [
+        'lead_name,company,contact_name,email,country_region,product_interest,lead_description',
+        '"Cloud, phases 1 and 2",Apex Systems,June,june@apex.example,Malaysia,Cloud,"Scope: ""core""',
+        'Follow-up required"',
+      ].join('\r\n') },
+    });
+    assert.equal(accepted.statusCode, 201);
+    assert.equal(accepted.json().summary.total, 1);
+    assert.equal(accepted.json().results[0].lead.lead_description, 'Scope: "core"\r\nFollow-up required');
+    for (const payload of [{ records: [{}, null] }, { format: 'csv', content: 'name,company\n"unterminated' }]) {
+      const rejected = await app.inject({ method: 'POST', url: '/api/intake/batch', payload });
+      assert.equal(rejected.statusCode, 400);
+    }
+    assert.equal(db.get<{ count: number }>('SELECT COUNT(*) AS count FROM intake_records')?.count, 1);
+  } finally {
+    await app.close();
+    db.close();
+  }
+});
+
+it('validates the effective SLA configuration before changing it', async () => {
+  const { app, db } = await buildApp();
+  try {
+    const rejected = await app.inject({
+      method: 'PATCH', url: '/api/admin/config',
+      payload: { business_hour_start: 17, sla_default_business_hours: 12 },
+    });
+    assert.equal(rejected.statusCode, 400);
+    const unchanged = await app.inject({ method: 'GET', url: '/api/admin/overview' });
+    assert.equal(unchanged.json().config.business_hour_start, 9);
+    assert.equal(unchanged.json().config.sla_default_business_hours, 8);
+  } finally {
+    await app.close();
+    db.close();
+  }
+});
+
+it('screens valid intake against valid duplicate masters and scopes raw intake records', async () => {
+  const { app, db } = await buildApp();
+  try {
+    const lead = {
+      lead_name: 'Valid proposal', company: 'Nimbus Services', contact_name: 'Jo',
+      email: 'jo@nimbus.example', country_region: 'Malaysia', product_interest: 'Cloud',
+    };
+    const bad = await app.inject({
+      method: 'POST', url: '/api/intake/form', payload: { ...lead, company: '' },
+    });
+    assert.equal(bad.json().lead.status, 'Validation Failed');
+    const valid = await app.inject({ method: 'POST', url: '/api/intake/form', payload: lead });
+    const leadId = valid.json().lead.lead_id;
+    assert.equal(valid.json().lead.status, 'Assigned');
+    const matched = await app.inject({ method: 'POST', url: '/api/intake/form', payload: lead });
+    assert.equal(matched.json().lead.duplicate_of_lead_id, leadId);
+    const nonCandidate = await app.inject({
+      method: 'POST', url: `/api/duplicates/${leadId}/resolve`, payload: { action: 'Reject' },
+    });
+    assert.equal(nonCandidate.statusCode, 409);
+    const restricted = await app.inject({
+      method: 'GET', url: '/api/duplicates', headers: { 'x-user-role': 'Lead User' },
+    });
+    assert.equal(restricted.statusCode, 403);
+
+
+    const headers = { 'x-user-role': 'Management' };
+    const detail = await app.inject({ method: 'GET', url: `/api/leads/${leadId}`, headers });
+    assert.equal(detail.json().intakeRecord, null);
+    assert.equal(detail.json().lead.normalized_email, '');
+    const intake = await app.inject({ method: 'GET', url: '/api/intake/records?limit=invalid', headers });
+    assert.equal(intake.statusCode, 200);
+    assert.ok(intake.json().records.length > 0);
+    assert.ok(intake.json().records.every((row: object) => !('raw_payload' in row)));
+  } finally {
+    await app.close();
+    db.close();
+  }
+});

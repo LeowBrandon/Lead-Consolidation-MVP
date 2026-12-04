@@ -43,7 +43,7 @@ Every lead — regardless of whether it arrives from **Channel 1 (Web / Microsof
 7. **Start Business-Hours SLA Clock** (`server/src/engine/sla.ts`):
    - Default `8 business hours` (Mon–Fri, `09:00–17:00 UTC`; `Critical` priority halves SLA target to `4 business hours`).
    - Example: Created **Monday 09:00** + 8 business hours = **Monday 17:00**. Created **Friday 14:00** + 8 business hours = **Monday 14:00**.
-8. **Notify Owner**: Creates `New Lead` notification containing lead details, SLA due date, and direct link (`In-App`, `Email`, `Teams` delivery log).
+8. **Notify Owner**: Creates `New Lead` notification containing lead details, SLA due date, and direct link (in-app record with email and Teams channel labels).
 9. **Audit Logging**: Appends structured events for every executed flow into `audit_logs`.
 
 ---

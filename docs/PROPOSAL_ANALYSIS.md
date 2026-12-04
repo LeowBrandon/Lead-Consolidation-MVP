@@ -1,0 +1,47 @@
+# Lead Consolidation MVP proposal analysis
+
+Source: [Lead Consolidation MVP proposal](../pdf-1789187450588.pdf), by Leow Jin Tao, GitHub `main` at `f5a027fe148e5690a868d54fc3532d78e27ca0e9`. References below use the printed page numbers. The PDF has four introductory pages before printed page 1.
+
+This document maps the proposal to observable behavior and tests. The branch README describes the implemented behavior and verification results.
+
+## Product goal
+
+Give operations one controlled workflow and a single register for incoming leads. Each accepted submission should be traceable from its source through validation, duplicate screening, ownership, SLA monitoring, and closure. Failed or ambiguous work should be visible and actionable. Management should be able to measure pipeline health and find the reason a lead is blocked.
+
+The architecture diagram on page 16 shows form/API, email/file, and CRM/API intake feeding the same validation and normalization flow. Duplicate candidates go to a review queue, while new leads enter the register. The paths converge before assignment and SLA monitoring, with notification and exception events contributing to management visibility. Pages 2 and 17 propose Power Apps, Power Automate, Dataverse or SharePoint, and Power BI. An implementation review should identify the actual stack and verify each claimed connector using its configured service.
+
+## Requirements and acceptance checks
+
+| Proposal | Required behavior or evidence | Representative acceptance check |
+| --- | --- | --- |
+| Intake, pp. 2–3, 18–19 | Up to three approved channels feed one capture and processing path. Preserve source and channel as distinct fields and retain enough intake provenance to trace a submission. | Submit through each implemented channel. Verify its data, source, channel, and audit trail in the same register. Retry an external submission and check that retries preserve consistent state. |
+| Central register, p. 4 | Store lead and contact details, assignment and team fields, lifecycle state, SLA timestamps, control flags, and created/modified metadata. | Open a lead from intake and from the register. Verify both paths refer to the same record and that reassignment and updates preserve its identity and history. |
+| Validation, p. 5 | Check mandatory fields, approved values, contact formats, and any implemented conditional business rules. Route bad records to a correction queue with field-specific reasons. | Try whitespace-only required fields, an invalid email, and an unsupported controlled value. Confirm visibility of the failure and reviewer notification. Correct the record and check it re-enters screening. |
+| Duplicate detection, p. 6 | Use rule-based, normalized comparisons. Route high- and medium-confidence matches for review and allow low-confidence intake to continue. Display the incoming and existing records side by side. | Check exact email, company plus phone, and company plus contact across punctuation and case differences. Check a similar unrelated lead and confirm it can proceed. |
+| Duplicate decisions, p. 6 | Reviewers can merge or link, keep new, reject, and mark a false positive. Every decision is auditable. | Exercise each decision. Verify the canonical record and source history remain traceable, the review is resolved, and a kept record continues through assignment. |
+| Assignment, p. 7 | Route eligible leads according to approved rules, with predictable behavior when multiple owners qualify and a visible exception when nobody qualifies. | Cover a rule match, an equal-load or round-robin case, and a no-owner case. Verify owner, team, assignment time, actor, and notification. |
+| Notifications, p. 8 | Notify the owner on assignment and near SLA. Notify the owner and team lead on breach and support management escalation for repeated overdue work. | Verify recipient, lead link, and due time. Re-run monitoring for an already reported state and check it does not send duplicate notifications for the same event. |
+| Lifecycle, pp. 4, 9 | Support assigned, in-progress, waiting, qualified, converted, closed, and rejected outcomes alongside intake, failed validation, and duplicate review states. | Walk the normal path from capture to conversion or closure. Exercise the validation and duplicate paths and check timestamps and audit events. |
+| SLA and ageing, p. 10 | Calculate a due time using business hours and classify on-track, approaching, and breached leads. Calculate ageing bands consistently. | Verify the 8-business-hour example with a documented calendar. Cover an after-hours submission, a weekend boundary, the warning and breach thresholds, and a completed lead. |
+| Exceptions, p. 11 | Store exceptions as records with lead, type, severity, owner, creation date, state, resolution, and resolution date. Handle integration failures where relevant. | Open examples for invalid intake, duplicates, absent owners, and SLA risk. Resolve a case and verify its history, ownership, and effect on the lead. |
+| Operational views, p. 12 | Surface the user’s new and overdue work, approaching SLA, duplicate reviews, exceptions, completed leads, and actionable detail with activity history. | Navigate from dashboard counts to filtered records and lead details. Check that available actions reflect the signed-in role. |
+| Management views, p. 13 | Measure total, new, assigned, open, converted, and overdue leads, plus duplicate rate and SLA compliance. Show volume, ageing, SLA, funnel, and exception breakdowns. | Reconcile the dashboard with a known set of leads. Check filter behavior, empty results, and the denominators of percentage metrics. |
+| Audit and permissions, pp. 14–15 | Record significant actions with timestamp and actor. Scope sensitive lead data and workflow actions by role. | Verify user, reviewer, team lead, manager, and administrator capabilities at the data and action boundaries. Confirm someone without the proper role cannot access a restricted lead directly. |
+| Handover, pp. 19–20 | Provide repeatable setup, configuration, user and technical documentation, data definitions, and test evidence. | Start from a clean source package. Run the documented checks. Capture current screenshots with demo data and record observed results and open defects. |
+
+## Business rules to verify against the source
+
+- The proposal lists lead name, company, contact name, email, source, and product or service interest as example mandatory fields. Phone, region, industry, and description appear in the register. The approved lists, phone-format policy, and extra fields for special lead types depend on the implemented configuration.
+- Example high-confidence signals are exact email and company plus phone. Example medium-confidence signals are company plus contact and normalized company plus email domain. Normalize company punctuation and case consistently. Preserve display values and record the rule that produced the match. Shared email domains and company aliases deserve false-positive checks.
+- Region, product, and lead type are candidate assignment dimensions. Round robin and workload-based routing are options. Identify precedence when rules overlap, how availability is represented, and what happens when an owner becomes unavailable.
+- Specify the SLA start event, business calendar, timezone, warning threshold, response or completion milestone, treatment of waiting or reassigned records, and escalation rule. The proposal illustrates eight business hours and a four-hour warning. Page 10 shows three clear ageing bands followed by a malformed fourth bullet. Over five days is a plausible interpretation. Define precise bucket boundaries in the implementation to cover every possible age.
+- Define dashboard populations and time windows. In particular, duplicate rate needs a denominator and a clear distinction between candidates and confirmed duplicates. SLA compliance needs a defined population and an on-time milestone. Define whether the funnel counts current states or milestones reached over time.
+- The proposal places AI matching and scoring, predictive analytics, automated CRM synchronization, segmentation, mobile notifications, and intelligent forecasting in future scope.
+
+## Release evidence
+
+Prioritize reproducible defects that can lose submissions, admit invalid transitions, create inconsistent duplicate decisions, misroute ownership, miscalculate SLA, or expose restricted data. Measure performance using representative synthetic volume and targeted queries once the source and runtime are accessible. Compare the same workload before and after any optimization.
+
+The release should connect each important behavior to a test case or a documented manual check. For each case, record the inputs, expected result, observed result, pass or fail, and any defect reference. Dashboard, register, lead detail, and review or exception screenshots should show the running MVP with demo data. The business users’ acceptance decisions and any live connector checks require their corresponding environments and access.
+
+Page 21 describes success in business terms. Establish a baseline and an observation window for manual reconciliation time, percentage of submissions that pass validation, confirmed duplicate rate, percentage of active leads with an eligible owner, and SLA compliance. Dashboard correctness can be checked against a seeded register before live operational results exist. Demonstrated workflow behavior and measured business outcomes should be reported separately.

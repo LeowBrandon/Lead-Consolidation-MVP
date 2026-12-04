@@ -6,6 +6,7 @@ import type {
   LeadRecord,
   NotificationRecord,
   PipelineStepTrace,
+  SystemConfig,
 } from '../../../shared/types.ts';
 import type { Database } from '../db/connection.ts';
 import { assignLeadOwner } from './assigner.ts';
@@ -419,7 +420,7 @@ export function executeIntakePipeline(
     );
 
     // Steps 6, 7, 8: Assign Owner + Start SLA + Notify
-    const assignSteps = finalizeAssignmentAndSla(db, leadId, now, teamLead, createdExceptions, createdNotifications);
+    const assignSteps = finalizeAssignmentAndSla(db, leadId, now, teamLead, createdExceptions, createdNotifications, config);
     pipeline.push(...assignSteps);
 
     db.run(
@@ -459,10 +460,10 @@ export function finalizeAssignmentAndSla(
   teamLead: { id: string; name: string } | undefined,
   createdExceptions: ExceptionRecord[],
   createdNotifications: NotificationRecord[],
+  config: SystemConfig = loadSystemConfig(db),
 ): PipelineStepTrace[] {
   const steps: PipelineStepTrace[] = [];
   const nowIso = now.toISOString();
-  const config = loadSystemConfig(db);
 
   const leadRow = db.get<LeadDbRow>('SELECT * FROM leads WHERE lead_id = ?', leadId);
   if (!leadRow) return steps;
@@ -478,6 +479,7 @@ export function finalizeAssignmentAndSla(
       priority: leadRow.priority as LeadRecord['priority'],
     },
     nowIso,
+    config,
   );
 
   // Step 7: Start SLA
@@ -809,7 +811,7 @@ export function revalidateLead(
     });
 
     // Assign & Start SLA
-    const assignSteps = finalizeAssignmentAndSla(db, leadId, now, teamLead, createdExceptions, createdNotifications);
+    const assignSteps = finalizeAssignmentAndSla(db, leadId, now, teamLead, createdExceptions, createdNotifications, config);
     pipeline.push(...assignSteps);
   });
 

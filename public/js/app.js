@@ -99,7 +99,7 @@ function renderSidebar() {
       items: [
         { id: 'operational', label: 'Lead Register', ico: 'layers', badge: s.myOverdueLeads > 0 ? { text: `${s.myOverdueLeads} overdue`, cls: 'danger' } : null },
         { id: 'intake', label: 'Lead Intake (3 Channels)', ico: 'plusCircle', disabled: !perms.includes('lead:create') },
-        { id: 'duplicates', label: 'Duplicate Review', ico: 'copyCheck', badge: s.duplicateReviews > 0 ? { text: String(s.duplicateReviews), cls: 'amber' } : null },
+        { id: 'duplicates', label: 'Duplicate Review', ico: 'copyCheck', disabled: !perms.includes('duplicate:review'), badge: s.duplicateReviews > 0 ? { text: String(s.duplicateReviews), cls: 'amber' } : null },
         { id: 'exceptions', label: 'Exceptions', ico: 'alertTriangle', badge: s.openExceptions > 0 ? { text: String(s.openExceptions), cls: 'danger' } : null },
       ],
     },

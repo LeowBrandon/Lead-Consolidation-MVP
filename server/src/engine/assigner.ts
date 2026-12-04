@@ -41,8 +41,8 @@ export function assignLeadOwner(
     priority: PriorityLevel;
   },
   nowIso: string,
+  config: SystemConfig = loadSystemConfig(db),
 ): AssignmentOutcome {
-  const config: SystemConfig = loadSystemConfig(db);
 
   const rules = db.all<{
     id: number;
@@ -70,14 +70,12 @@ export function assignLeadOwner(
   // Fetch all available Lead Users / Team Leads with active workload counts
   const availableUsers = db.all<AssignmentCandidate>(
     `SELECT u.id, u.name, u.email, u.team, u.region, u.specialty, u.max_capacity, u.last_assigned_at,
-            COUNT(l.id) AS active_leads
+            (SELECT COUNT(*) FROM leads l
+              WHERE l.assigned_owner_id = u.id
+              AND l.status IN ('New', 'Assigned', 'In Progress', 'Waiting for Customer', 'Qualified')) AS active_leads
      FROM users u
-     LEFT JOIN leads l
-       ON l.assigned_owner_id = u.id
-      AND l.status IN ('New', 'Assigned', 'In Progress', 'Waiting for Customer', 'Qualified')
      WHERE u.role IN ('Lead User', 'Team Lead')
-       AND u.is_available = 1
-     GROUP BY u.id`,
+       AND u.is_available = 1`,
   );
 
   const eligibleUnderCap = (pool: AssignmentCandidate[]): AssignmentCandidate[] =>
@@ -85,7 +83,6 @@ export function assignLeadOwner(
 
   let chosenPool: AssignmentCandidate[] = [];
   let chosenRuleName: string | null = null;
-  let chosenTeam: string | null = null;
 
   // Try matched teams in priority order
   for (const mr of matchedRules) {
@@ -95,7 +92,6 @@ export function assignLeadOwner(
     if (teamCandidates.length > 0) {
       chosenPool = teamCandidates;
       chosenRuleName = mr.ruleName;
-      chosenTeam = mr.team;
       break;
     }
   }
@@ -106,7 +102,6 @@ export function assignLeadOwner(
     if (generalPool.length > 0) {
       chosenPool = generalPool;
       chosenRuleName = 'Default Available Pool';
-      chosenTeam = generalPool[0].team;
     }
   }
 
@@ -162,7 +157,7 @@ export function assignLeadOwner(
     assigned: true,
     ownerId: primary.id,
     ownerName: primary.name,
-    team: chosenTeam ?? primary.team,
+    team: primary.team,
     backupOwnerId: backup?.id ?? null,
     backupOwnerName: backup?.name ?? null,
     matchedRule: chosenRuleName,

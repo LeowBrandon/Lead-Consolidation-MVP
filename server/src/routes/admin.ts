@@ -8,7 +8,7 @@ import {
   type SystemConfig,
 } from '../../../shared/types.ts';
 import type { Database } from '../db/connection.ts';
-import { loadSystemConfig } from '../engine/sla.ts';
+import { isValidSlaConfig, loadSystemConfig } from '../engine/sla.ts';
 import { requirePermission } from '../middleware/rbac.ts';
 
 export function registerAdminRoutes(app: HttpApp, db: Database): void {
@@ -52,7 +52,7 @@ export function registerAdminRoutes(app: HttpApp, db: Database): void {
   app.patch(
     '/api/admin/config',
     { preHandler: [requirePermission('admin:manage')] },
-    async (req) => {
+    async (req, reply) => {
       const body = (req.body ?? {}) as Partial<SystemConfig>;
       const allowedKeys: Array<keyof SystemConfig> = [
         'sla_default_business_hours',
@@ -62,13 +62,20 @@ export function registerAdminRoutes(app: HttpApp, db: Database): void {
         'business_hour_end',
         'load_balancing_strategy',
       ];
+      const proposed = { ...loadSystemConfig(db) };
+      for (const key of allowedKeys) {
+        if (body[key] !== undefined) Object.assign(proposed, { [key]: body[key] });
+      }
+      if (!isValidSlaConfig(proposed)) {
+        return reply.code(400).send({
+          error: 'Invalid SLA or assignment configuration. Use a valid UTC business window and positive SLA target up to 80 hours.',
+        });
+      }
       const nowIso = new Date().toISOString();
 
       db.transaction(() => {
         for (const key of allowedKeys) {
-          if (body[key] !== undefined) {
-            db.run('INSERT OR REPLACE INTO system_config (key, value) VALUES (?, ?)', key, String(body[key]));
-          }
+          db.run('INSERT OR REPLACE INTO system_config (key, value) VALUES (?, ?)', key, String(proposed[key]));
         }
         db.run(
           `INSERT INTO audit_logs (lead_id, actor, actor_role, action, details, created_at)

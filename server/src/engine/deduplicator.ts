@@ -29,11 +29,11 @@ export function detectDuplicate(
   if (input.normalized_email) {
     const emailMatch = db.get<{ lead_id: string; email: string }>(
       `SELECT lead_id, email FROM leads
-       WHERE normalized_email = ?
-         AND status NOT IN ('Rejected')
+       WHERE normalized_email = ? AND normalized_email != ''
+         AND status NOT IN ('Rejected', 'Validation Failed', 'Duplicate Review')
          AND duplicate_of_lead_id IS NULL
          ${excludeClause}
-       ORDER BY created_at ASC LIMIT 1`,
+       ORDER BY created_at ASC, id ASC LIMIT 1`,
       input.normalized_email,
       ...excludeParams,
     );
@@ -51,12 +51,12 @@ export function detectDuplicate(
   if (input.normalized_company && input.normalized_phone && input.normalized_phone.length >= 7) {
     const compPhoneMatch = db.get<{ lead_id: string; company: string; phone: string }>(
       `SELECT lead_id, company, phone FROM leads
-       WHERE normalized_company = ?
-         AND normalized_phone = ?
-         AND status NOT IN ('Rejected')
+       WHERE normalized_company = ? AND normalized_company != ''
+         AND normalized_phone = ? AND normalized_phone != ''
+         AND status NOT IN ('Rejected', 'Validation Failed', 'Duplicate Review')
          AND duplicate_of_lead_id IS NULL
          ${excludeClause}
-       ORDER BY created_at ASC LIMIT 1`,
+       ORDER BY created_at ASC, id ASC LIMIT 1`,
       input.normalized_company,
       input.normalized_phone,
       ...excludeParams,
@@ -75,12 +75,12 @@ export function detectDuplicate(
   if (input.normalized_company && input.contact_name) {
     const compContactMatch = db.get<{ lead_id: string; company: string; contact_name: string }>(
       `SELECT lead_id, company, contact_name FROM leads
-       WHERE normalized_company = ?
+       WHERE normalized_company = ? AND normalized_company != ''
          AND LOWER(contact_name) = LOWER(?)
-         AND status NOT IN ('Rejected')
+         AND status NOT IN ('Rejected', 'Validation Failed', 'Duplicate Review')
          AND duplicate_of_lead_id IS NULL
          ${excludeClause}
-       ORDER BY created_at ASC LIMIT 1`,
+       ORDER BY created_at ASC, id ASC LIMIT 1`,
       input.normalized_company,
       input.contact_name,
       ...excludeParams,
@@ -99,12 +99,12 @@ export function detectDuplicate(
   if (input.normalized_company && input.email_domain && !isPublicEmailDomain(input.email_domain)) {
     const compDomainMatch = db.get<{ lead_id: string; company: string; email_domain: string }>(
       `SELECT lead_id, company, email_domain FROM leads
-       WHERE normalized_company = ?
-         AND email_domain = ?
-         AND status NOT IN ('Rejected')
+       WHERE normalized_company = ? AND normalized_company != ''
+         AND email_domain = ? AND email_domain != ''
+         AND status NOT IN ('Rejected', 'Validation Failed', 'Duplicate Review')
          AND duplicate_of_lead_id IS NULL
          ${excludeClause}
-       ORDER BY created_at ASC LIMIT 1`,
+       ORDER BY created_at ASC, id ASC LIMIT 1`,
       input.normalized_company,
       input.email_domain,
       ...excludeParams,

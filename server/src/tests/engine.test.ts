@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeCompany, normalizeEmail, normalizeLeadInput, normalizePhone } from '../engine/normalizer.ts';
 import { validateLead } from '../engine/validator.ts';
-import { addBusinessHours, businessHoursBetween, computeAgeing } from '../engine/sla.ts';
+import { addBusinessHours, businessHoursBetween, computeAgeing, computeLiveSla, DEFAULT_CONFIG } from '../engine/sla.ts';
 import { parseInboundEmail } from '../engine/emailParser.ts';
 
 describe('Data Normalization Engine', () => {
@@ -150,4 +150,22 @@ Notes: Looking to implement SIEM and zero-trust posture across Singapore HQ.`,
     assert.equal(parsed.priority, 'High');
     assert.equal(parsed.intake_channel, 'Email');
   });
+});
+
+it('uses exact deadline timestamps for SLA outcomes and counts full UTC business weeks', () => {
+  const lead = {
+    status: 'Assigned' as const,
+    created_at: '2026-12-04T09:00:00Z',
+    sla_due_at: '2026-12-04T17:00:00Z',
+    completion_at: null,
+  };
+  assert.equal(computeLiveSla(lead, DEFAULT_CONFIG, new Date('2026-12-04T16:59:59.999Z')).sla_status, 'Approaching SLA');
+  assert.equal(computeLiveSla(lead, DEFAULT_CONFIG, new Date('2026-12-04T17:00:00.001Z')).sla_status, 'Breached');
+  assert.equal(computeLiveSla({
+    ...lead, status: 'Closed', completion_at: '2026-12-06T12:00:00Z',
+  }, DEFAULT_CONFIG).sla_status, 'Breached');
+  assert.equal(computeLiveSla({
+    ...lead, status: 'Qualified', first_response_at: lead.sla_due_at,
+  }, DEFAULT_CONFIG).sla_status, 'Met');
+  assert.equal(businessHoursBetween('2024-01-01T00:00:00Z', '2025-01-01T00:00:00Z'), 262 * 8);
 });

@@ -61,13 +61,17 @@ export class Database {
     this.txDepth++;
     try {
       const result = fn();
-      this.txDepth--;
       this.raw.exec(isOuter ? 'COMMIT' : `RELEASE SAVEPOINT ${sp}`);
       return result;
     } catch (err) {
-      this.txDepth--;
-      this.raw.exec(isOuter ? 'ROLLBACK' : `ROLLBACK TO SAVEPOINT ${sp}`);
+      if (isOuter) {
+        this.raw.exec('ROLLBACK');
+      } else {
+        this.raw.exec(`ROLLBACK TO SAVEPOINT ${sp}; RELEASE SAVEPOINT ${sp}`);
+      }
       throw err;
+    } finally {
+      this.txDepth--;
     }
   }
 

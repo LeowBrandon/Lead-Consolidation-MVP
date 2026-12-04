@@ -8,7 +8,7 @@ const repoRoot = path.resolve(__dirname, '../..');
 const dbPath = process.env.DB_PATH || path.join(repoRoot, 'server', 'data', 'lead_consolidation.db');
 const publicDirPath = path.join(repoRoot, 'public');
 const port = Number(process.env.PORT ?? 4000);
-const host = process.env.HOST ?? '0.0.0.0';
+const host = process.env.HOST ?? '127.0.0.1';
 
 const { app, db } = await buildApp({
   dbPath,
